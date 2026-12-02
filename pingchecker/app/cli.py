@@ -33,8 +33,11 @@ from ..core.enums import IPFamily, ProbeProtocol, ProbeStatus
 from ..core.errors import BackendUnavailableError, ValidationError
 from ..core.models import ProbeParams, RunConfig
 from ..core.validation import build_params
-from ..exporters import csv_exporter, json_exporter
+from ..exporters import (
+    csv_exporter, detail_exporter, json_exporter, xlsx_exporter,
+)
 from ..storage.database import Database, default_data_dir
+from ..storage.detail_codec import decode
 from ..storage.repositories import RunRecord, RunRepository
 
 # Статусы, считающиеся «недоступными» для --fail-on-unreachable
@@ -116,9 +119,11 @@ def _build_parser() -> argparse.ArgumentParser:
                       help="Адреса прямо в командной строке.")
     io_g.add_argument("--output", "-o", metavar="FILE",
                       help="Файл результатов (расширение определяет формат).")
-    io_g.add_argument("--format", choices=["csv", "json"], default="csv",
-                      metavar="csv|json",
+    io_g.add_argument("--format", choices=["csv", "json", "xlsx"], default="csv",
+                      metavar="csv|json|xlsx",
                       help="Формат вывода (по умолчанию: csv).")
+    io_g.add_argument("--details", action="store_true",
+                      help="Экспортировать отдельные запросы (CSV или XLSX).")
     io_g.add_argument("--csv-delimiter", choices=[",", ";"], default=",",
                       metavar=",|;", help="Разделитель CSV (по умолчанию: ,).")
     io_g.add_argument("--no-dedup", action="store_true",
@@ -335,20 +340,44 @@ def _detect_format(output: Optional[str], fmt: str) -> str:
             return "json"
         if ext == ".csv":
             return "csv"
+        if ext == ".xlsx":
+            return "xlsx"
     return fmt
 
 
-def _export(run: Run, args: argparse.Namespace) -> None:
+def _export(run: Run, args: argparse.Namespace,
+            sink: Optional[PingSink] = None) -> None:
     if not args.output:
         return
     fmt = _detect_format(args.output, args.format)
     snaps = run.snapshots()
     ts = datetime.now(timezone.utc)
-    if fmt == "json":
-        data = json_exporter.export_summary(snaps, timestamp_utc=ts)
-    else:
-        data = csv_exporter.export_summary(
-            snaps, delimiter=args.csv_delimiter, timestamp_utc=ts)
+    try:
+        if args.details:
+            entries = []
+            if sink is not None:
+                for i, snapshot in enumerate(snaps):
+                    blob = sink.blob(i)
+                    pings = decode(bytes(blob)) if blob else []
+                    if pings:
+                        entries.append((snapshot.host.raw,
+                                        snapshot.resolved.ip
+                                        if snapshot.resolved else None,
+                                        pings))
+            if fmt == "xlsx":
+                data = detail_exporter.export_xlsx(entries, timestamp_utc=ts)
+            else:
+                data = detail_exporter.export_csv(
+                    entries, delimiter=args.csv_delimiter, timestamp_utc=ts)
+        elif fmt == "json":
+            data = json_exporter.export_summary(snaps, timestamp_utc=ts)
+        elif fmt == "xlsx":
+            data = xlsx_exporter.export_summary(snaps, timestamp_utc=ts)
+        else:
+            data = csv_exporter.export_summary(
+                snaps, delimiter=args.csv_delimiter, timestamp_utc=ts)
+    except RuntimeError as e:
+        _die(f"Не удалось выполнить экспорт: {e}", code=2)
     try:
         Path(args.output).write_bytes(data)
         sys.stdout.write(f"Результаты сохранены: {args.output}\n")
@@ -395,6 +424,10 @@ def _noun_addresses(n: int) -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
+    if args.details and not args.output:
+        parser.error("--details requires --output")
+    if args.details and _detect_format(args.output, args.format) == "json":
+        parser.error("--details supports CSV or XLSX, not JSON")
 
     # UTF-8 и VT-обработка ДО любого вывода
     try:
@@ -420,7 +453,7 @@ def main(argv: list[str] | None = None) -> int:
         _die(str(e), code=2)
 
     history = _open_history(args)
-    sink = PingSink() if history else None
+    sink = PingSink() if history or args.details else None
 
     run: Optional[Run] = None
     record: Optional[RunRecord] = None
@@ -481,7 +514,7 @@ def main(argv: list[str] | None = None) -> int:
 
     _print_table(run, color)
     _print_summary_line(run)
-    _export(run, args)
+    _export(run, args, sink)
 
     if interrupted:
         return 130

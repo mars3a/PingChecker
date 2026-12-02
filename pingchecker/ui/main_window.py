@@ -30,7 +30,7 @@ from ..backends.tcp import TcpBackend
 from ..backends.windows_icmp import WindowsIcmpBackend
 from ..core.enums import ErrorKind, ProbeProtocol, ProbeStatus
 from ..core.errors import BackendUnavailableError
-from ..core.models import ProbeParams, RunConfig
+from ..core.models import HostSnapshot, ProbeParams, RunConfig
 from ..exporters import csv_exporter, detail_exporter, json_exporter, xlsx_exporter
 from ..storage.database import Database, default_data_dir
 from ..storage.detail_codec import decode
@@ -108,6 +108,7 @@ class MainWindow(QMainWindow):
         self._run: Optional[Run] = None
         self._sink: Optional[PingSink] = None
         self._record: Optional[RunRecord] = None
+        self._pending_rechecks: set[int] = set()
         self._finalized = True
         self._stopping = False
         self._export_actions: dict[str, object] = {}
@@ -416,6 +417,7 @@ class MainWindow(QMainWindow):
             return False
 
         self._run, self._sink = run, sink
+        self._pending_rechecks.clear()
         self._finalized, self._stopping = False, False
         self._record = self._repo.create_run(params) if self._repo else None
         if self._record is not None:
@@ -454,6 +456,7 @@ class MainWindow(QMainWindow):
             self._stopping = False
             if not self._finalized:
                 self._finalize_run(run.snapshots())
+            self._save_rechecked_results(run.snapshots())
             self._status.setText(tr("status.done", done=done, total=total))
         else:
             suffix = tr("status.stopping") if self._stopping else ""
@@ -466,7 +469,7 @@ class MainWindow(QMainWindow):
         if self._run is None or self._finalized:
             return
         self._finalized = True
-        rec, self._record = self._record, None
+        rec = self._record
         if rec is None:
             return
         rec.stop_heartbeat()
@@ -474,6 +477,23 @@ class MainWindow(QMainWindow):
                          blobs=self._sink.blobs() if self._sink else None)
         if self._repo is not None:
             self._repo.enforce_limits()
+
+    def _save_rechecked_results(self, snapshots: list[HostSnapshot]) -> None:
+        if not self._pending_rechecks:
+            return
+        rec = self._record
+        if rec is None:
+            self._pending_rechecks.clear()
+            return
+        failed = []
+        for index in sorted(self._pending_rechecks):
+            blob = self._sink.blob(index) if self._sink else None
+            if not rec.update_host_result(index, snapshots[index], blob):
+                failed.append(index)
+        self._pending_rechecks.clear()
+        if failed:
+            self._warn(tr("history.title"),
+                       tr("history.recheck_save_failed", count=len(failed)))
 
     def _update_buttons(self) -> None:
         active = not self.is_idle
@@ -513,7 +533,10 @@ class MainWindow(QMainWindow):
         run = self._run
         if run is None:
             return 0
-        started = sum(1 for r in rows if run.recheck(r))
+        started_rows = [r for r in rows if run.recheck(r)]
+        started = len(started_rows)
+        if self._finalized:
+            self._pending_rechecks.update(started_rows)
         self._status.setText(tr("status.recheck", started=started,
                                 total=len(rows)))
         self._update_buttons()
@@ -611,7 +634,8 @@ class MainWindow(QMainWindow):
         if run is not None and not run.is_finished:
             run.stop()
             run.wait(2.0)
-            if not run.is_finished and self._record is not None:
+            if (not run.is_finished and not self._finalized
+                    and self._record is not None):
                 rec, self._record = self._record, None
                 rec.stop_heartbeat()
                 rec.mark_interrupted()
@@ -626,10 +650,10 @@ class MainWindow(QMainWindow):
         event.accept()
 
 
-def run_gui() -> int:
+def run_gui(data_dir: Optional[Path] = None) -> int:
     app = QApplication.instance() or QApplication(sys.argv)
     app.setApplicationName("PingChecker")
-    win = MainWindow()
+    win = MainWindow(data_dir=data_dir)
     win.resize(1150, 760)
     win.show()
     return app.exec()

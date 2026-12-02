@@ -75,6 +75,61 @@ def test_json_export(tmp_path, monkeypatch, capsys):
     assert doc["results"][0]["host"] == "1.1.1.1"
 
 
+def test_xlsx_summary_export(tmp_path, monkeypatch, capsys):
+    openpyxl = pytest.importorskip("openpyxl")
+    import io
+
+    out_file = tmp_path / "result.xlsx"
+    code, _, _ = run_cli("1.1.1.1", "--count", "1", "--interval", "10",
+                         "--output", str(out_file),
+                         monkeypatch=monkeypatch, capsys=capsys)
+    assert code == 0
+    ws = openpyxl.load_workbook(io.BytesIO(out_file.read_bytes()))["Summary"]
+    assert ws["A3"].value == "1.1.1.1"
+
+
+def test_detailed_csv_export_without_history(tmp_path, monkeypatch, capsys):
+    from pingchecker.core.enums import PingOutcome
+    from pingchecker.core.models import PingResult
+
+    out_file = tmp_path / "details.csv"
+    backend = FakeBackend(lambda _target, _params, seq: PingResult(
+        seq, PingOutcome.REPLY, rtt_ms=1.5))
+    code, _, _ = run_cli("1.1.1.1", "--count", "2", "--interval", "10",
+                         "--no-history", "--details", "--output",
+                         str(out_file), monkeypatch=monkeypatch, capsys=capsys,
+                         backend=backend)
+    assert code == 0
+    text = out_file.read_bytes().decode("utf-8-sig")
+    assert "Seq,Outcome,RTT ms,Error" in text
+    assert text.count("REPLY") == 2
+    assert not (tmp_path / "appdata" / "PingChecker" / "history.db").exists()
+
+
+def test_detailed_xlsx_export(tmp_path, monkeypatch, capsys):
+    openpyxl = pytest.importorskip("openpyxl")
+    import io
+
+    out_file = tmp_path / "details.xlsx"
+    code, _, _ = run_cli("1.1.1.1", "--count", "1", "--interval", "10",
+                         "--details", "--output", str(out_file),
+                         monkeypatch=monkeypatch, capsys=capsys)
+    assert code == 0
+    ws = openpyxl.load_workbook(io.BytesIO(out_file.read_bytes()))["Packets 1"]
+    assert ws["A3"].value == "1.1.1.1"
+    assert ws["D3"].value == "REPLY"
+
+
+@pytest.mark.parametrize("args", [
+    ("1.1.1.1", "--details"),
+    ("1.1.1.1", "--details", "--output", "results.json"),
+])
+def test_invalid_details_export_options_exit_2(args, monkeypatch, capsys):
+    with pytest.raises(SystemExit) as exc:
+        run_cli(*args, monkeypatch=monkeypatch, capsys=capsys)
+    assert exc.value.code == 2
+
+
 def test_input_file(tmp_path, monkeypatch, capsys):
     f = tmp_path / "hosts.txt"
     f.write_text("1.1.1.1\n8.8.8.8\n")

@@ -9,7 +9,7 @@ This guide describes the current PingChecker implementation, not planned feature
 - Python 3.11 or newer.
 - PySide6 is required for the graphical interface.
 - openpyxl is required for XLSX export.
-- The CLI uses the Python standard library; it does not export XLSX.
+- The CLI uses the standard library for CSV/JSON; openpyxl is required for XLSX export.
 
 Recommended GUI installation with all export features, from the repository root:
 
@@ -40,7 +40,18 @@ python3 -m venv .venv
 python -m pip install -e ".[gui]"
 ```
 
-Installing with `pip` adds the package to the Python environment in editable mode. The project does not provide separate installers or ready-to-run release binaries.
+Installing with `pip` adds the package to the Python environment in editable mode.
+
+### Windows builds
+
+Install PyInstaller with the GUI dependencies to build a portable folder containing the GUI and CLI:
+
+```powershell
+python -m pip install -e ".[gui,windows-build]"
+.\scripts\build_windows.ps1 -SkipInstaller
+```
+
+The script creates `dist\portable\PingChecker`: `PingChecker.exe` launches the GUI and `pingchecker-cli.exe` launches the CLI. The portable GUI stores data in a `data` subdirectory beside the application. To create an installer, install Inno Setup 6 and run `.\scripts\build_windows.ps1` without `-SkipInstaller`; the installer is written to `dist\installer`. The installed application stores data in the standard `%APPDATA%\PingChecker` location.
 
 ## 2. Launching the application
 
@@ -180,7 +191,7 @@ Windows ICMP RTT has integer-millisecond precision because of the system API; TC
 
 ## 6. Run history
 
-Select **History…** to open saved runs. Select a run in the upper table to see its results below. You can refresh the list, export a summary or per-probe details, delete a run from its context menu, or clear all history (with confirmation).
+Select **History…** to open saved runs. Select a run in the upper table to see its results below. Rechecking a host updates its result and probe details in the existing run record; it does not create another history entry. You can refresh the list, export a summary or per-probe details, delete a run from its context menu, or clear all history (with confirmation).
 
 History stores per-host aggregates and, when available, individual probe records. On application startup, unfinished runs may be marked as interrupted. If the data directory is not writable, checks continue without history; detailed export is unavailable in that case.
 
@@ -206,7 +217,7 @@ CSV contains summary results and English headers, is written as UTF-8 with BOM, 
 
 The detailed report contains one row per probe: host, resolved IP, sequence number, outcome (`REPLY`, `TIMEOUT`, `ERROR`, etc.), RTT, and error type. Detailed data for the current run is available only when history is enabled and its storage is available. In the history window, details are available when they were saved.
 
-Install the GUI extra for XLSX: `python -m pip install -e ".[gui]"`. The CLI exports summary CSV or JSON using `--output`; batch XLSX and per-probe CLI exports are not implemented.
+The CLI `--output` option exports summaries as CSV, JSON, or XLSX; install the `gui` extra for XLSX (`python -m pip install -e ".[gui]"`). Add `--details` with `--output` to export per-probe rows as CSV or XLSX. Details are collected in memory, so this works even when history is disabled. A `.csv`, `.json`, or `.xlsx` filename extension selects the format; otherwise `--format` is used. JSON is not supported with `--details`.
 
 ## 8. Command-line interface (CLI)
 
@@ -226,6 +237,9 @@ python -m pingchecker.app.main --probe tcp --tcp-port 443 \
 python -m pingchecker.app.main --input hosts.csv \
   --format json --output results.json
 
+# Export per-probe rows as CSV or XLSX
+python -m pingchecker.app.main 1.1.1.1 --count 4 --details --output probes.xlsx
+
 # ICMP with TCP fallback on permission failure; a port is required
 python -m pingchecker.app.main --tcp-fallback --tcp-port 443 1.1.1.1
 
@@ -239,8 +253,9 @@ python -m pingchecker.app.main --no-history --fail-on-unreachable 1.1.1.1
 |---|---|---|
 | `ADDRESS [ADDRESS ...]` | — | Hosts supplied directly on the command line |
 | `--input FILE`, `-i FILE` | — | TXT or CSV input file |
-| `--output FILE`, `-o FILE` | — | Export summary; `.json` or `.csv` in the filename selects the format, otherwise `--format` is used |
-| `--format csv\|json` | `csv` | Export format |
+| `--output FILE`, `-o FILE` | — | Export; `.csv`, `.json`, or `.xlsx` in the filename selects the format, otherwise `--format` is used |
+| `--format csv\|json\|xlsx` | `csv` | Export format |
+| `--details` | Off | Export individual probes instead of the summary; requires `--output`, supports CSV/XLSX |
 | `--csv-delimiter ,\|;` | `,` | Summary CSV delimiter |
 | `--no-dedup` | Off | Keep duplicate entries in the input list |
 | `--probe icmp\|tcp` | `icmp` | Probe protocol |
@@ -263,7 +278,7 @@ python -m pingchecker.app.main --no-history --fail-on-unreachable 1.1.1.1
 
 `--size`, `--ttl`, and `--dont-fragment` apply only to ICMP. For TCP, specify `--probe tcp` and `--tcp-port PORT`. Do not pass `--tcp-fallback` with `--probe tcp`: this combination is invalid and argument validation exits with code 2. ICMP fallback is available only on Windows and only when system permissions are denied.
 
-The CLI prints a progress line to stderr and a summary table to stdout. Status colors are enabled only in an ANSI-capable terminal. CLI CSV/JSON exports are summaries; XLSX is available only in the GUI.
+The CLI prints a progress line to stderr and a summary table to stdout. Status colors are enabled only in an ANSI-capable terminal. By default, the CLI exports a summary; `--details` switches to per-probe rows. XLSX summary export requires `openpyxl`.
 
 ### Exit codes
 
@@ -294,4 +309,4 @@ The CLI uses the system data directory unless `--data-dir` or `--portable` is su
 - **CSV columns are parsed incorrectly**: the importer detects comma or semicolon; check the delimiter and the source file's header/first column.
 - **Large list**: more than 1000 hosts triggers a warning but is not a hard limit; account for network load and the selected timeout/interval/workers.
 
-Packaged installers, an ICMP backend for macOS/Linux, and CLI XLSX export are not present in the current code.
+Building the installer requires Inno Setup 6. An ICMP backend for Linux/macOS is not implemented.

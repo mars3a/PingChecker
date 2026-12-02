@@ -214,6 +214,40 @@ class RunRecord:
         except Exception as e:
             _log.error("save_results failed: %s", e)
 
+    def update_host_result(self, index: int, snapshot: HostSnapshot,
+                           detail_blob: Optional[bytes]) -> bool:
+        """Replace one host's result without changing the enclosing run."""
+        db = self._db
+        if db.unavailable:
+            return False
+        st = snapshot.stats
+        try:
+            cur = db.execute(
+                """UPDATE host_results SET
+                       host_raw=?, resolved_ip=?, status=?, sent=?, received=?,
+                       rtt_min_ms=?, rtt_avg_ms=?, rtt_max_ms=?, jitter_ms=?,
+                       rtt_last_ms=?, error=?, detail_blob=?
+                   WHERE id=(
+                       SELECT id FROM host_results
+                       WHERE run_id=? ORDER BY id LIMIT 1 OFFSET ?
+                   )""",
+                (snapshot.host.raw,
+                 snapshot.resolved.ip if snapshot.resolved else None,
+                 snapshot.status.value, st.sent, st.received,
+                 st.rtt_min_ms, st.rtt_avg_ms, st.rtt_max_ms,
+                 st.jitter_ms, st.rtt_last_ms, snapshot.error,
+                 detail_blob, self.run_id, index))
+            if cur.rowcount != 1:
+                _log.error("update_host_result: no host result at index %d "
+                           "for run %d", index, self.run_id)
+                return False
+            db.commit()
+            return True
+        except Exception as e:
+            _log.error("update_host_result failed for run %d: %s",
+                       self.run_id, e)
+            return False
+
     def mark_interrupted(self) -> None:
         try:
             self._db.execute(
