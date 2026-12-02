@@ -26,6 +26,12 @@ def statuses(win):
     return [win.model.snapshot_at(i).status for i in range(win.model.rowCount())]
 
 
+def test_main_window_loads_application_icon(qapp, tmp_path):
+    win = make_window(tmp_path, FakeBackend())
+    assert not win.windowIcon().isNull()
+    win.close()
+
+
 def test_full_run_updates_table_and_history(qapp, tmp_path):
     win = make_window(tmp_path, FakeBackend(always_reply(2.0)))
     win.config.icmp_count = 2

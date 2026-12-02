@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QComboBox, QFileDialog, QHBoxLayout,
     QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox, QPlainTextEdit,
@@ -48,6 +49,14 @@ from .settings_dialog import SettingsDialog
 
 _TICK_MS = 150
 _MARGIN = 8
+
+
+def _app_icon_path() -> Path:
+    bundle_root = getattr(sys, "_MEIPASS", None)
+    app_root = (Path(bundle_root) if bundle_root
+                else Path(__file__).resolve().parents[2])
+    return app_root / "assets" / "pingchecker.svg"
+
 
 _COLUMN_WIDTHS = {
     COL_HOST: 200, COL_RESOLVED: 130, COL_STATUS: 115, COL_SENT: 55,
@@ -89,6 +98,7 @@ class MainWindow(QMainWindow):
     def __init__(self, data_dir: Optional[Path] = None,
                  backend_factory: Optional[BackendFactory] = None) -> None:
         super().__init__()
+        self.setWindowIcon(QIcon(str(_app_icon_path())))
         self._backend_factory = backend_factory or default_backend_factory
         self._data_dir = data_dir or default_data_dir()
         self._cfg_service = ConfigService(self._data_dir / "config.json")
@@ -653,6 +663,7 @@ class MainWindow(QMainWindow):
 def run_gui(data_dir: Optional[Path] = None) -> int:
     app = QApplication.instance() or QApplication(sys.argv)
     app.setApplicationName("PingChecker")
+    app.setWindowIcon(QIcon(str(_app_icon_path())))
     win = MainWindow(data_dir=data_dir)
     win.resize(1150, 760)
     win.show()

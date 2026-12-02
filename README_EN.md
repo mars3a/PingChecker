@@ -2,6 +2,8 @@
 
 **Language:** [Russian](README_RU.md) · **Full user guide:** [Read the guide](docs/USER_GUIDE_EN.md)
 
+**About:** [About PingChecker](ABOUT.md) · **License:** [MIT](LICENSE)
+
 PingChecker is an application for batch checking the availability of IPv4/IPv6 addresses and DNS names. It displays host status, packet loss, latency, and a graph of recent replies; keeps a run history; and exports results.
 
 ### Features

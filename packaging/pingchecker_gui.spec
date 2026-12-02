@@ -10,7 +10,7 @@ a = Analysis(
     [str(ROOT / "packaging" / "gui_entry.py")],
     pathex=[str(ROOT)],
     binaries=[],
-    datas=[],
+    datas=[(str(ROOT / "assets" / "pingchecker.svg"), "assets")],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},
