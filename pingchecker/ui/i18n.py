@@ -137,6 +137,9 @@ _STRINGS: dict[str, tuple[str, str]] = {
     "history.state.active": ("активен", "active"),
     "history.state.finished": ("завершён", "finished"),
     "history.duration": ("{value} с", "{value} s"),
+    "history.recheck_save_failed": (
+        "Не удалось сохранить повторную проверку для узлов: {count}.",
+        "Could not save rechecked results for {count} host(s)."),
 
     # --- настройки
     "settings.title": ("Настройки", "Settings"),

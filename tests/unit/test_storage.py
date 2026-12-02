@@ -107,6 +107,41 @@ def test_detail_blob_saved_and_readable(repo):
     assert len(decode(bytes(blob))) == 4
 
 
+def test_update_host_result_preserves_run_and_other_hosts(repo):
+    rec = repo.create_run(ProbeParams())
+    rec.save_results([
+        snap("1.1.1.1", ProbeStatus.UNAVAILABLE),
+        snap("2.2.2.2", ProbeStatus.OK),
+    ], all_pings={0: make_pings(), 1: make_pings()})
+    original_run = repo.list_runs()[0]
+    original_other = repo.get_run_results(rec.run_id)[1]
+    refreshed = snap("1.1.1.1", ProbeStatus.OK)
+    blob = encode([PingResult(0, PingOutcome.REPLY, rtt_ms=2.5)])
+
+    assert rec.update_host_result(0, refreshed, blob) is True
+
+    run = repo.list_runs()[0]
+    rows = repo.get_run_results(rec.run_id)
+    assert run["id"] == original_run["id"]
+    assert run["started_at"] == original_run["started_at"]
+    assert run["finished_at"] == original_run["finished_at"]
+    assert run["host_count"] == original_run["host_count"] == 2
+    assert rows[0]["status"] == "OK"
+    assert rows[0]["received"] == 4
+    assert decode(bytes(rows[0]["detail_blob"])) == [
+        PingResult(0, PingOutcome.REPLY, rtt_ms=2.5)]
+    assert rows[1] == original_other
+
+
+def test_update_host_result_rejects_missing_index(repo):
+    rec = repo.create_run(ProbeParams())
+    rec.save_results([snap("1.1.1.1", ProbeStatus.OK)])
+
+    assert rec.update_host_result(
+        1, snap("2.2.2.2", ProbeStatus.OK), None) is False
+    assert len(repo.get_run_results(rec.run_id)) == 1
+
+
 def test_enforce_count_limit(repo):
     for _ in range(55):
         rec = repo.create_run(ProbeParams())

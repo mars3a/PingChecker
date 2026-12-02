@@ -10,7 +10,8 @@ PingChecker — приложение для пакетной проверки д
 - **TCP connect** к заданному порту: работает на Windows, Linux и macOS. Это проверка подключения к порту, а не ICMP ping; закрытый порт может дать ошибку даже на доступном узле.
 - Графический интерфейс на PySide6 (русский/английский, светлая/тёмная/системная тема) и пакетный CLI.
 - Ввод адресов вручную, вставка из буфера обмена, импорт TXT/CSV; фильтрация и поиск результатов.
-- История запусков с подробностями отдельных запросов; сводный экспорт CSV/JSON/XLSX и подробный CSV/XLSX.
+- История запусков с подробностями отдельных запросов; повторная проверка обновляет результат узла в записи текущего запуска.
+- Сводный экспорт CSV/JSON/XLSX и подробный CSV/XLSX в GUI и CLI.
 
 ### Требования и установка
 
@@ -27,6 +28,17 @@ python -m pip install -e ".[gui]"
 
 Для установки только CLI (без GUI и XLSX) используйте `python -m pip install -e .`.
 
+### Windows-сборка
+
+Создать переносимую папку с GUI и CLI можно на Windows с установленными Python 3.11+, PySide6, openpyxl и PyInstaller:
+
+```powershell
+python -m pip install -e ".[gui,windows-build]"
+.\scripts\build_windows.ps1 -SkipInstaller
+```
+
+Для создания установщика дополнительно установите Inno Setup 6 и запустите скрипт без `-SkipInstaller`. Переносимая сборка появится в `dist\portable\PingChecker`, установщик — в `dist\installer`.
+
 ### Запуск
 
 ```powershell
@@ -41,6 +53,9 @@ python -m pingchecker.app.main --probe icmp 1.1.1.1 8.8.8.8
 
 # CLI: TCP-проверка HTTPS-порта
 python -m pingchecker.app.main --probe tcp --tcp-port 443 example.com
+
+# CLI: подробные результаты в XLSX
+python -m pingchecker.app.main 1.1.1.1 --details --output details.xlsx
 ```
 
 Без аргументов запускается GUI. Если переданы CLI-аргументы, запускается CLI; для полного списка параметров выполните `python -m pingchecker.app.main --help`.
@@ -58,5 +73,5 @@ python -m pytest
 
 - ICMP реализован только для Windows. На Linux/macOS используйте TCP либо CLI для TCP.
 - TCP проверяет соединение с конкретным портом, а не общую доступность узла.
-- Готовых установщиков и собранных релизных бинарных файлов в проекте нет; запуск выполняется из Python-окружения.
+- Сборка установщика требует установленного Inno Setup 6; Linux ICMP не реализован.
 - Списки более 1000 адресов вызывают предупреждение, но не запрещены.
