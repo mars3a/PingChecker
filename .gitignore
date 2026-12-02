@@ -8,4 +8,9 @@ dist/
 venv/
 data/
 *.db
+*.sqlite
+*.sqlite3
+.env
+.env.*
+!.env.example
 r.csv
