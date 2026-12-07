@@ -17,7 +17,7 @@ from typing import Optional
 
 _log = logging.getLogger(__name__)
 
-_SCHEMA_VERSION = 1
+_SCHEMA_VERSION = 2
 _WAL_TIMEOUT_MS = 5000
 _HEARTBEAT_INTERVAL_S = 5.0
 _HEARTBEAT_DEAD_S = 30.0
@@ -81,6 +81,10 @@ _MIGRATIONS: dict[int, str] = {
     CREATE INDEX IF NOT EXISTS idx_host_results_run ON host_results(run_id);
 
     PRAGMA user_version = 1;
+    """,
+    2: """
+    ALTER TABLE runs ADD COLUMN config_json TEXT;
+    PRAGMA user_version = 2;
     """,
 }
 

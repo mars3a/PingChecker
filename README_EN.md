@@ -12,7 +12,8 @@ PingChecker is an application for batch checking the availability of IPv4/IPv6 a
 - **TCP connect** to a specified port: works on Windows, Linux, and macOS. This checks a connection to a port, not ICMP ping; a closed port can fail even when the host is reachable.
 - PySide6 GUI (Russian/English, light/dark/system themes) and batch CLI.
 - Manual address entry, clipboard paste, TXT/CSV import, and result filtering and search.
-- Run history with per-probe details; rechecks update that host in the existing run record.
+- Lines beginning with `#` or `--` (after optional whitespace) are ignored as comments.
+- Run history with per-probe details; host rechecks update the current record, while **Run again** in a history entry's context menu starts all its hosts with the saved parameters in a new record.
 - Summary exports to CSV/JSON/XLSX and detailed CSV/XLSX exports in both the GUI and CLI.
 
 ### Requirements and installation

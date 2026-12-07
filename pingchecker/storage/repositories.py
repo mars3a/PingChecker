@@ -12,19 +12,28 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import sys
 import threading
 import time
 from typing import Optional
 
-from ..core.models import HostSnapshot, ProbeParams
+from ..core.enums import IPFamily, ProbeProtocol
+from ..core.errors import ValidationError
+from ..core.limits import DNS_TIMEOUT_S
+from ..core.models import HostSnapshot, ProbeParams, RunConfig
+from ..core.validation import parse_host
 from .database import Database, _HEARTBEAT_DEAD_S, _HEARTBEAT_INTERVAL_S
 from .detail_codec import encode as encode_detail
 
 _log = logging.getLogger(__name__)
 
 _MAX_RUNS = 50
+
+
+class StoredRunConfigError(ValueError):
+    """A history entry has no valid saved configuration for replay."""
 
 
 # ---------------------------------------------------------------------------
@@ -133,6 +142,14 @@ def _params_to_json(p: ProbeParams) -> str:
         "max_workers": p.max_workers,
     }
     return json.dumps(d)
+
+
+def _config_to_json(params: ProbeParams, dns_timeout_s: float) -> str:
+    return json.dumps({
+        "version": 1,
+        "params": json.loads(_params_to_json(params)),
+        "dns_timeout_s": dns_timeout_s,
+    }, allow_nan=False)
 
 
 # ---------------------------------------------------------------------------
@@ -270,18 +287,25 @@ class RunRepository:
         self._max_runs = max_runs
         self._max_db_mb = max_db_mb
 
-    def create_run(self, params: ProbeParams) -> Optional[RunRecord]:
+    def create_run(self, params: ProbeParams,
+                   dns_timeout_s: float = DNS_TIMEOUT_S) -> Optional[RunRecord]:
         db = self._db
         if db.unavailable:
             return None
+        if (isinstance(dns_timeout_s, bool)
+                or not isinstance(dns_timeout_s, (int, float))
+                or not math.isfinite(dns_timeout_s)
+                or dns_timeout_s <= 0):
+            raise ValueError("dns_timeout_s must be greater than zero")
         now = time.time()
         try:
             cur = db.execute(
                 """INSERT INTO runs
-                   (started_at, params_json, pid, process_started,
-                    heartbeat, interrupted)
-                   VALUES (?,?,?,?,?,0)""",
+                   (started_at, params_json, config_json, pid,
+                    process_started, heartbeat, interrupted)
+                   VALUES (?,?,?,?,?,?,0)""",
                 (now, _params_to_json(params),
+                 _config_to_json(params, float(dns_timeout_s)),
                  os.getpid(), _process_start_time(), now))
             db.commit()
             return RunRecord(db, cur.lastrowid)
@@ -335,6 +359,75 @@ class RunRepository:
         except Exception as e:
             _log.error("list_runs: %s", e)
             return []
+
+    def get_run_config(self, run_id: int) -> tuple[RunConfig, float]:
+        """Restore the exact saved run configuration and original host rows."""
+        db = self._db
+        if db.unavailable:
+            raise StoredRunConfigError("history database is unavailable")
+        try:
+            row = db.execute(
+                "SELECT config_json FROM runs WHERE id=?", (run_id,)
+            ).fetchone()
+            if row is None:
+                raise StoredRunConfigError("history entry was not found")
+            raw_config = row["config_json"]
+            if not raw_config:
+                raise StoredRunConfigError(
+                    "saved configuration is unavailable for this legacy run")
+            config = json.loads(raw_config)
+            if (not isinstance(config, dict)
+                    or type(config.get("version")) is not int
+                    or config["version"] != 1):
+                raise StoredRunConfigError(
+                    "saved configuration has an unsupported format")
+            params_data = config.get("params")
+            required = {
+                "count", "interval_ms", "timeout_ms", "packet_size", "ttl",
+                "dont_fragment", "protocol", "tcp_port", "tcp_fallback",
+                "ip_family", "max_workers",
+            }
+            if (not isinstance(params_data, dict)
+                    or set(params_data) != required):
+                raise StoredRunConfigError(
+                    "saved probe parameters are missing or invalid")
+            dns_timeout_s = config.get("dns_timeout_s")
+            if (isinstance(dns_timeout_s, bool)
+                    or not isinstance(dns_timeout_s, (int, float))
+                    or not math.isfinite(dns_timeout_s)
+                    or dns_timeout_s <= 0):
+                raise StoredRunConfigError(
+                    "saved DNS timeout is missing or invalid")
+            try:
+                params = ProbeParams(
+                    **{
+                        **params_data,
+                        "protocol": ProbeProtocol(params_data["protocol"]),
+                        "ip_family": IPFamily(params_data["ip_family"]),
+                    }
+                )
+            except (TypeError, ValueError, ValidationError) as e:
+                raise StoredRunConfigError(
+                    f"saved probe parameters are invalid: {e}") from e
+
+            rows = db.execute(
+                "SELECT host_raw FROM host_results WHERE run_id=? ORDER BY id",
+                (run_id,),
+            ).fetchall()
+            if not rows:
+                raise StoredRunConfigError(
+                    "the history entry contains no saved hosts")
+            hosts = tuple(parse_host(host_row["host_raw"]) for host_row in rows)
+            return RunConfig(hosts, params), float(dns_timeout_s)
+        except StoredRunConfigError:
+            raise
+        except (json.JSONDecodeError, KeyError, TypeError, ValueError) as e:
+            raise StoredRunConfigError(
+                f"saved configuration is invalid: {e}") from e
+        except Exception as e:
+            _log.exception("get_run_config %d failed", run_id)
+            raise StoredRunConfigError(
+                f"could not read saved configuration: {e}") from e
 
     def get_run_results(self, run_id: int) -> list[dict]:
         db = self._db

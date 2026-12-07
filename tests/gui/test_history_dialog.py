@@ -62,6 +62,17 @@ def test_dialog_lists_runs_and_results(qapp, repo):
     assert dlg.snapshots()[0].status is ProbeStatus.OK
 
 
+def test_repeat_run_action_passes_selected_run_id(qapp, repo):
+    rec = fill(repo)
+    repeated = []
+    dlg = HistoryDialog(
+        repo, on_repeat=lambda run_id: repeated.append(run_id) or True)
+
+    assert dlg.repeat_run(0) is True
+    assert repeated == [rec.run_id]
+    dlg.accept()
+
+
 def test_interrupted_run_state(qapp, repo):
     fill(repo, interrupted=True)
     dlg = HistoryDialog(repo)

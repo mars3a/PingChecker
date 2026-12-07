@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Optional
@@ -157,7 +158,10 @@ class ConfigService:
             cfg.language = "ru"
         if cfg.theme not in ("light", "dark", "system"):
             cfg.theme = "system"
-        if not isinstance(cfg.dns_timeout_s, (int, float)) or cfg.dns_timeout_s <= 0:
+        if (isinstance(cfg.dns_timeout_s, bool)
+                or not isinstance(cfg.dns_timeout_s, (int, float))
+                or not math.isfinite(cfg.dns_timeout_s)
+                or cfg.dns_timeout_s <= 0):
             cfg.dns_timeout_s = 5.0
         if not isinstance(cfg.high_rtt_ms, (int, float)) or cfg.high_rtt_ms <= 0:
             cfg.high_rtt_ms = 200.0
