@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional, Sequence
+from typing import Callable, Optional, Sequence
 
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, Qt
 from PySide6.QtWidgets import (
@@ -161,10 +161,12 @@ def snapshots_from_rows(rows: Sequence[dict]) -> list[HostSnapshot]:
 class HistoryDialog(QDialog):
     def __init__(self, repo: RunRepository, parent=None, *,
                  high_rtt_ms: float = 200.0,
-                 csv_delimiter: str = ",") -> None:
+                 csv_delimiter: str = ",",
+                 on_repeat: Optional[Callable[[int], bool]] = None) -> None:
         super().__init__(parent)
         self._repo = repo
         self._delimiter = csv_delimiter
+        self._on_repeat = on_repeat
         self._rows: list[dict] = []
         self._snapshots: list[HostSnapshot] = []
 
@@ -307,9 +309,23 @@ class HistoryDialog(QDialog):
             return
         self._runs_view.selectRow(index.row())
         menu = QMenu(self)
+        act_repeat = None
+        if self._on_repeat is not None:
+            act_repeat = menu.addAction(tr("history.repeat.action"))
+            menu.addSeparator()
         act_delete = menu.addAction(tr("history.delete.action"))
-        if menu.exec(self._runs_view.viewport().mapToGlobal(pos)) is act_delete:
+        chosen = menu.exec(self._runs_view.viewport().mapToGlobal(pos))
+        if chosen is act_repeat:
+            if self.repeat_run(index.row()):
+                self.accept()
+        elif chosen is act_delete:
             self.delete_run(index.row())
+
+    def repeat_run(self, row: int) -> bool:
+        """Start a new run from the selected saved history configuration."""
+        run = self._runs_model.run_at(row)
+        return bool(run is not None and self._on_repeat
+                    and self._on_repeat(int(run["id"])))
 
     def delete_run(self, row: int) -> bool:
         """Удаляет запуск из истории без подтверждения. True при успехе."""

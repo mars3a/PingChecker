@@ -15,6 +15,19 @@ def test_txt_comments_empty_dedup():
     assert (r.comments, r.empty, r.duplicates) == (1, 1, 2)
 
 
+def test_dash_comments_after_whitespace_are_ignored():
+    r = parse_text("  -- note\n1.1.1.1\n\t-- another note\n")
+    assert values(r) == ["1.1.1.1"]
+    assert r.comments == 2
+
+
+def test_dash_comments_are_ignored_before_csv_parsing():
+    r = parse_text("-- imported from inventory\nhost;note\n1.1.1.1;router\n",
+                   fmt="csv")
+    assert values(r) == ["1.1.1.1"]
+    assert r.comments == 1
+
+
 def test_dedup_can_be_disabled():
     r = parse_text("1.1.1.1\n1.1.1.1\n", dedup=False)
     assert len(r.hosts) == 2 and r.duplicates == 0

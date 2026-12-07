@@ -123,6 +123,41 @@ def test_start_without_addresses_is_rejected(qapp, tmp_path, monkeypatch):
     assert win.start_run() is False and warned
     win.close()
     
+
+def test_dash_comment_lines_are_not_checked(qapp, tmp_path):
+    win = make_window(tmp_path, FakeBackend())
+    win.config.icmp_count = 1
+    win.config.icmp_interval_ms = 10
+    win.set_address_text("  -- maintenance note\n1.1.1.1\n\t-- ignored too")
+
+    assert win.start_run() and wait_finalized(qapp, win)
+    assert win.model.rowCount() == 1
+    assert win.model.snapshot_at(0).host.raw == "1.1.1.1"
+    win.close()
+
+
+def test_repeat_legacy_history_shows_configuration_error(qapp, tmp_path,
+                                                         monkeypatch):
+    win = make_window(tmp_path, FakeBackend())
+    win.config.icmp_count = 1
+    win.config.icmp_interval_ms = 10
+    win.set_address_text("1.1.1.1")
+    assert win.start_run() and wait_finalized(qapp, win)
+
+    repo = RunRepository(Database(tmp_path / "history.db"))
+    run_id = repo.list_runs()[0]["id"]
+    repo._db.execute("UPDATE runs SET config_json=NULL WHERE id=?", (run_id,))
+    repo._db.commit()
+    warnings = []
+    monkeypatch.setattr(win, "_warn", lambda title, message:
+                        warnings.append((title, message)))
+
+    assert win.repeat_history_run(run_id) is False
+    assert warnings and "сохранённая конфигурация" in warnings[0][1]
+    assert len(repo.list_runs()) == 1
+    win.close()
+
+
 def test_copy_with_headers(qapp, tmp_path):
     from PySide6.QtWidgets import QApplication
     win = make_window(tmp_path, FakeBackend(always_reply(1.0)))

@@ -35,7 +35,9 @@ from ..core.models import HostSnapshot, ProbeParams, RunConfig
 from ..exporters import csv_exporter, detail_exporter, json_exporter, xlsx_exporter
 from ..storage.database import Database, default_data_dir
 from ..storage.detail_codec import decode
-from ..storage.repositories import RunRecord, RunRepository
+from ..storage.repositories import (
+    RunRecord, RunRepository, StoredRunConfigError,
+)
 from . import theme
 from .delegates import SparklineDelegate
 from .history_dialog import HistoryDialog
@@ -381,7 +383,8 @@ class MainWindow(QMainWindow):
             return
         dlg = HistoryDialog(self._repo, self,
                             high_rtt_ms=self.config.high_rtt_ms,
-                            csv_delimiter=self.config.csv_delimiter)
+                            csv_delimiter=self.config.csv_delimiter,
+                            on_repeat=self.repeat_history_run)
         dlg.exec()
 
     def open_settings(self) -> None:
@@ -409,7 +412,32 @@ class MainWindow(QMainWindow):
                 tr("dlg.large.body", count=len(imp.hosts))):
             return False
 
-        params = cfg.to_probe_params()
+        return self._start_config(
+            RunConfig(imp.hosts, cfg.to_probe_params()),
+            cfg.dns_timeout_s, duplicates=imp.duplicates, invalid=imp.invalid)
+
+    def repeat_history_run(self, run_id: int) -> bool:
+        if not self.is_idle:
+            self._warn(tr("history.title"), tr("history.repeat.busy"))
+            return False
+        if self._repo is None:
+            self._warn(tr("dlg.history.title"), tr("dlg.history.unavailable"))
+            return False
+        try:
+            config, dns_timeout_s = self._repo.get_run_config(run_id)
+        except StoredRunConfigError as e:
+            self._warn(tr("history.title"),
+                       tr("history.repeat.invalid_config", error=e))
+            return False
+        return self._start_config(config, dns_timeout_s)
+
+    def _start_config(self, config: RunConfig, dns_timeout_s: float,
+                      *, duplicates: int = 0, invalid: Optional[int] = None) -> bool:
+        if not self.is_idle:
+            return False
+        params = config.params
+        invalid_count = (sum(not host.is_valid for host in config.hosts)
+                         if invalid is None else invalid)
         try:
             backend, fallback = self._backend_factory(params)
         except Exception as e:  # noqa: BLE001
@@ -418,10 +446,10 @@ class MainWindow(QMainWindow):
 
         self._finalize_run()
         sink = PingSink() if self._repo else None
-        scheduler = Scheduler(backend, DnsResolver(timeout_s=cfg.dns_timeout_s),
+        scheduler = Scheduler(backend, DnsResolver(timeout_s=dns_timeout_s),
                               fallback_backend=fallback)
         try:
-            run = scheduler.start(RunConfig(imp.hosts, params), sink=sink)
+            run = scheduler.start(config, sink=sink)
         except BackendUnavailableError as e:
             self._warn(tr("dlg.backend.title"), str(e))
             return False
@@ -429,15 +457,16 @@ class MainWindow(QMainWindow):
         self._run, self._sink = run, sink
         self._pending_rechecks.clear()
         self._finalized, self._stopping = False, False
-        self._record = self._repo.create_run(params) if self._repo else None
+        self._record = (self._repo.create_run(params, dns_timeout_s)
+                        if self._repo else None)
         if self._record is not None:
             self._record.start_heartbeat()
 
         self._model.set_snapshots(run.snapshots())
         self._update_counter()
         note = tr("status.tcp_note") if run.used_fallback else ""
-        self._status.setText(tr("status.started", count=len(imp.hosts),
-                                dup=imp.duplicates, invalid=imp.invalid,
+        self._status.setText(tr("status.started", count=len(config.hosts),
+                                dup=duplicates, invalid=invalid_count,
                                 note=note))
         self._update_buttons()
         return True

@@ -1,16 +1,21 @@
 import os
+import sqlite3
 import time
 
 import pytest
 
-from pingchecker.core.enums import HostKind, IPFamily, PingOutcome, ProbeStatus
+from pingchecker.core.enums import (
+    HostKind, IPFamily, PingOutcome, ProbeProtocol, ProbeStatus,
+)
 from pingchecker.core.models import (
     Host, HostSnapshot, PingResult, ProbeParams, ResolvedTarget,
 )
 from pingchecker.core.statistics import RTTStats
 from pingchecker.storage.database import Database
 from pingchecker.storage.detail_codec import decode, encode
-from pingchecker.storage.repositories import RunRepository, _process_start_time
+from pingchecker.storage.repositories import (
+    RunRepository, StoredRunConfigError, _process_start_time,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -96,6 +101,72 @@ def test_create_and_save(repo):
     assert len(runs) == 1
     results = repo.get_run_results(runs[0]["id"])
     assert [r["status"] for r in results] == ["OK", "UNAVAILABLE"]
+
+
+def test_saved_run_config_restores_params_dns_timeout_and_original_hosts(repo):
+    params = ProbeParams(
+        count=3, interval_ms=250, timeout_ms=1500, packet_size=64,
+        protocol=ProbeProtocol.ICMP, ip_family=IPFamily.IPV4, max_workers=3,
+    )
+    rec = repo.create_run(params, dns_timeout_s=2.5)
+    assert rec is not None
+    rec.save_results([
+        snap("  Example.COM. ", ProbeStatus.OK),
+        snap("1.1.1.1", ProbeStatus.OK),
+    ])
+
+    config, dns_timeout_s = repo.get_run_config(rec.run_id)
+
+    assert config.params == params
+    assert dns_timeout_s == 2.5
+    assert [host.raw for host in config.hosts] == [
+        "  Example.COM. ", "1.1.1.1",
+    ]
+    assert config.hosts[0].value == "example.com"
+
+
+def test_v1_database_migration_adds_config_column(tmp_path):
+    path = tmp_path / "legacy.db"
+    conn = sqlite3.connect(path)
+    conn.execute(
+        """CREATE TABLE runs (
+               id INTEGER PRIMARY KEY, started_at REAL, finished_at REAL,
+               host_count INTEGER, params_json TEXT, pid INTEGER,
+               process_started REAL, heartbeat REAL, interrupted INTEGER
+           )"""
+    )
+    conn.execute("PRAGMA user_version=1")
+    conn.commit()
+    conn.close()
+
+    db = Database(path)
+    columns = {row["name"] for row in
+               db.execute("PRAGMA table_info(runs)").fetchall()}
+    assert "config_json" in columns
+
+
+def test_saved_run_without_config_is_rejected(repo):
+    rec = repo.create_run(ProbeParams())
+    assert rec is not None
+    rec.save_results([snap("1.1.1.1", ProbeStatus.OK)])
+    repo._db.execute("UPDATE runs SET config_json=NULL WHERE id=?",
+                     (rec.run_id,))
+    repo._db.commit()
+
+    with pytest.raises(StoredRunConfigError, match="legacy run"):
+        repo.get_run_config(rec.run_id)
+
+
+def test_corrupt_saved_run_config_is_rejected(repo):
+    rec = repo.create_run(ProbeParams())
+    assert rec is not None
+    rec.save_results([snap("1.1.1.1", ProbeStatus.OK)])
+    repo._db.execute("UPDATE runs SET config_json=? WHERE id=?",
+                     ('{"version":1,"params":{},"dns_timeout_s":5}', rec.run_id))
+    repo._db.commit()
+
+    with pytest.raises(StoredRunConfigError, match="parameters"):
+        repo.get_run_config(rec.run_id)
 
 
 def test_detail_blob_saved_and_readable(repo):

@@ -27,8 +27,8 @@ _STRINGS: dict[str, tuple[str, str]] = {
     # --- главное окно
     "app.title": ("PingChecker", "PingChecker"),
     "editor.placeholder": (
-        "Один адрес на строку: IPv4, IPv6, домен. Строки с # игнорируются.",
-        "One address per line: IPv4, IPv6, domain. Lines starting with # are ignored."),
+        "Один адрес на строку: IPv4, IPv6, домен. Строки с # или -- игнорируются.",
+        "One address per line: IPv4, IPv6, domain. Lines starting with # or -- are ignored."),
     "btn.import": ("Импорт…", "Import…"),
     "btn.paste": ("Вставить", "Paste"),
     "btn.clear": ("Очистить", "Clear"),
@@ -120,6 +120,15 @@ _STRINGS: dict[str, tuple[str, str]] = {
     "history.btn.details": ("Экспорт по пакетам…", "Export per-packet…"),
     "history.btn.clear_all": ("Очистить всю историю", "Clear all history"),
     "history.btn.close": ("Закрыть", "Close"),
+    "history.repeat.action": ("Проверить ещё раз", "Run again"),
+    "history.repeat.busy": (
+        "Дождитесь завершения текущей проверки перед повторным запуском.",
+        "Wait for the current check to finish before starting another run."),
+    "history.repeat.invalid_config": (
+        "Не удалось повторить запуск: сохранённая конфигурация недоступна "
+        "или повреждена ({error}).",
+        "Could not repeat the run: its saved configuration is missing or "
+        "invalid ({error})."),
     "history.delete.action": ("Удалить запись", "Delete entry"),
     "history.delete.title": ("Очистка истории", "Clear history"),
     "history.delete.body": (

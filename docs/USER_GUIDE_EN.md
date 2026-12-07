@@ -90,7 +90,7 @@ Enter one host per line. Supported entries include:
 
 Names are normalized for DNS (lowercase; IDNs are converted to ASCII/IDNA), while the original entry remains visible in results. Duplicates are removed by normalized address by default: for example, `Example.COM.` and `example.com` are treated as the same name. Deduplication is configurable in Settings.
 
-Blank lines and lines beginning with `#` are ignored. Invalid addresses are retained in the table with the `INVALID` status. Unsupported entries include CIDR/subnets, address ranges, shortened numeric IPv4 forms such as `1.2.3`, IPv4 `0.0.0.0` and `255.255.255.255`, and unspecified or multicast addresses.
+Blank lines and lines beginning with `#` or `--` after optional whitespace are ignored as comments. This applies to manual entry, pasted text, and TXT/CSV imports. Invalid addresses are retained in the table with the `INVALID` status. Unsupported entries include CIDR/subnets, address ranges, shortened numeric IPv4 forms such as `1.2.3`, IPv4 `0.0.0.0` and `255.255.255.255`, and unspecified or multicast addresses.
 
 ### Adding addresses in the GUI
 
@@ -191,7 +191,7 @@ Windows ICMP RTT has integer-millisecond precision because of the system API; TC
 
 ## 6. Run history
 
-Select **History…** to open saved runs. Select a run in the upper table to see its results below. Rechecking a host updates its result and probe details in the existing run record; it does not create another history entry. You can refresh the list, export a summary or per-probe details, delete a run from its context menu, or clear all history (with confirmation).
+Select **History…** to open saved runs. Select a run in the upper table to see its results below. Rechecking a host updates its result and probe details in the existing run record; it does not create another history entry. To start a separate full run for every host in a saved entry, right-click it and select **Run again**. The original host strings and saved parameters are restored, and the result is stored as a new entry without replacing the old results or using the application's current settings. Entries with corrupt or unavailable legacy configuration are rejected with an error. The context menu can also delete a run; you can refresh the list, export a summary or per-probe details, or clear all history (with confirmation).
 
 History stores per-host aggregates and, when available, individual probe records. On application startup, unfinished runs may be marked as interrupted. If the data directory is not writable, checks continue without history; detailed export is unavailable in that case.
 

@@ -32,6 +32,15 @@ def test_invalid_field_reset_to_default(tmp_path):
     assert cs.config.csv_delimiter == ","
 
 
+def test_non_finite_dns_timeout_resets_to_default(tmp_path):
+    p = tmp_path / "config.json"
+    p.write_text('{"dns_timeout_s": NaN}')
+
+    cs = ConfigService(p)
+
+    assert cs.config.dns_timeout_s == 5.0
+
+
 def test_unknown_fields_ignored(tmp_path):
     p = tmp_path / "config.json"
     p.write_text(json.dumps({"unknown_key": "oops", "max_workers": 5}))
